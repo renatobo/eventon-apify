@@ -7,11 +7,19 @@ if (!defined('ABSPATH')) {
     exit(1);
 }
 
-if (get_bloginfo('version') !== '7.1.2') {
-    throw new RuntimeException('Expected WordPress 7.1.2, got ' . get_bloginfo('version'));
+$expected_wordpress = getenv('WP_CORE_VERSION') ?: '7.1.2';
+$actual_wordpress = get_bloginfo('version');
+if ($actual_wordpress !== $expected_wordpress) {
+    throw new RuntimeException('Expected WordPress ' . $expected_wordpress . ', got ' . $actual_wordpress);
 }
 
 register_post_type('ajde_events', array('public' => false));
+// The RSVP addon is proprietary, so the smoke supplies the two things the availability
+// check looks for. Both must exist before rest_api_init, which is when RSVP routes register.
+if (!class_exists('EventON_rsvp')) {
+    class EventON_rsvp {}
+}
+register_post_type('evo-rsvp', array('public' => false));
 register_taxonomy('event_type', 'ajde_events');
 register_taxonomy('event_location', 'ajde_events');
 register_taxonomy('event_organizer', 'ajde_events');
@@ -439,6 +447,78 @@ if (!is_wp_error($denied) || $denied->get_error_code() !== 'ability_invalid_perm
 }
 wp_set_current_user($administrator->ID);
 
+// RSVP reads and the delete cascade against real queries.
+foreach (array('/eventonapify/v1/events/(?P<id>\\d+)/rsvps', '/eventonapify/v1/events/(?P<id>\\d+)/rsvps/summary') as $route) {
+    if (!isset($routes[$route])) {
+        throw new RuntimeException('Missing REST route: ' . $route);
+    }
+}
+$capabilities_before_rsvp = eventon_apify_get_api_capabilities();
+update_option('eventon_apify_api_capabilities', array_merge($capabilities_before_rsvp, array('rsvp_attendees' => true, 'rsvp_counts' => true)));
+update_option(EVENTON_APIFY_OPTION_CASCADE_DELETE_RSVPS, true);
+
+$rsvp_event_id = wp_insert_post(array('post_type' => 'ajde_events', 'post_status' => 'publish', 'post_title' => 'Smoke RSVP event'));
+$neighbour_event_id = wp_insert_post(array('post_type' => 'ajde_events', 'post_status' => 'publish', 'post_title' => 'Smoke RSVP neighbour'));
+$make_rsvp = static function ($event_id, $index) {
+    $id = wp_insert_post(array('post_type' => 'evo-rsvp', 'post_status' => 'publish', 'post_title' => 'Smoke rider ' . $index));
+    $meta = array(
+        'e_id' => (string) $event_id,
+        'first_name' => 'Smoke',
+        'last_name' => 'Rider ' . $index,
+        'email' => 'rider' . $index . '@example.test',
+        'rsvp' => $index % 2 === 0 ? 'y' : 'n',
+        'count' => (string) (1 + $index % 3),
+        'status' => 'check-in',
+    );
+    foreach ($meta as $key => $value) {
+        update_post_meta($id, $key, $value);
+    }
+    return $id;
+};
+
+// 205 rows span three batches of 100, so both batch boundaries are crossed.
+$rsvp_ids = array();
+$expected_yes = 0;
+$expected_yes_total = 0;
+for ($index = 0; $index < 205; $index++) {
+    $rsvp_ids[] = $make_rsvp($rsvp_event_id, $index);
+    if ($index % 2 === 0) {
+        $expected_yes++;
+        $expected_yes_total += 1 + $index % 3;
+    }
+}
+$neighbour_ids = array($make_rsvp($neighbour_event_id, 900), $make_rsvp($neighbour_event_id, 901), $make_rsvp($neighbour_event_id, 902));
+
+$rsvp_route = '/eventonapify/v1/events/' . $rsvp_event_id . '/rsvps';
+$expected_page = array_slice(array_reverse($rsvp_ids), 60, 60);
+foreach (array('SQL-paged' => array(), 'batched' => array('search' => 'smoke')) as $label => $extra) {
+    $request = new WP_REST_Request('GET', $rsvp_route);
+    $request->set_query_params(array('page' => 2, 'per_page' => 60) + $extra);
+    $response = $server->dispatch($request);
+    $data = $response->get_data();
+    if ($response->get_status() !== 200 || ($data['total'] ?? null) !== 205 || array_column($data['attendees'] ?? array(), 'id') !== $expected_page) {
+        throw new RuntimeException('The ' . $label . ' RSVP list must return page 2 of 205 attendees in ID order, got status ' . $response->get_status() . ' and total ' . wp_json_encode($data['total'] ?? null) . '.');
+    }
+}
+
+$summary_response = $server->dispatch(new WP_REST_Request('GET', $rsvp_route . '/summary'));
+$summary = $summary_response->get_data();
+if ($summary_response->get_status() !== 200 || ($summary['yes_submissions'] ?? null) !== $expected_yes || ($summary['yes_attendees_total'] ?? null) !== $expected_yes_total) {
+    throw new RuntimeException('The RSVP summary must count every batch and only this event, got ' . wp_json_encode($summary) . '.');
+}
+
+// Permanently deleting the event removes its RSVPs across all pages and nothing else.
+wp_delete_post($rsvp_event_id, true);
+$surviving = get_posts(array('post_type' => 'evo-rsvp', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids', 'orderby' => 'ID', 'order' => 'ASC'));
+if (array_intersect($rsvp_ids, $surviving)) {
+    throw new RuntimeException('The delete cascade left ' . count(array_intersect($rsvp_ids, $surviving)) . ' RSVPs behind.');
+}
+if (array_values(array_intersect($surviving, $neighbour_ids)) !== $neighbour_ids) {
+    throw new RuntimeException('The delete cascade removed RSVPs that belong to another event.');
+}
+wp_delete_post($neighbour_event_id, true);
+update_option('eventon_apify_api_capabilities', $capabilities_before_rsvp);
+
 // The master switch has to close the route for an otherwise authorized caller.
 update_option('eventon_apify_enable_api', false);
 $disabled_status = eventon_smoke_dispatch_status($server, 'GET', '/eventonapify/v1/events');
@@ -447,4 +527,4 @@ if ($disabled_status !== 403) {
 }
 update_option('eventon_apify_enable_api', true);
 
-echo "WordPress 7.1.2 REST integration smoke passed.\n";
+echo "WordPress $actual_wordpress REST integration smoke passed.\n";

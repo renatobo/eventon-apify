@@ -12,8 +12,8 @@ php tests/php/run.php
 npm run test:unit
 ```
 
-CI runs the same suite plus `php -l` on PHP 8.0, 8.3, and 8.5. A separate
-integration job installs WordPress 7.0.2 with MySQL and runs
+CI runs the same suite plus `php -l` on PHP 8.4 and 8.5. A separate
+integration job installs WordPress 7.2 with MySQL and runs
 `tests/integration/wp-rest-smoke.php` through WP-CLI.
 
 ## Layout

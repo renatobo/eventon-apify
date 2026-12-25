@@ -11,7 +11,7 @@
     <arg value="sp"/>
     <arg name="extensions" value="php"/>
 
-    <config name="minimum_supported_wp_version" value="7.1"/>
+    <config name="minimum_supported_wp_version" value="7.2"/>
 
     <rule ref="WordPress.Security"/>
     <rule ref="WordPress.WP.DeprecatedFunctions"/>

@@ -1,5 +1,7 @@
 # Security Assessment Report
 
+> Historical assessment. For the scoped 3.6.0 RSVP review and verification results, see [release notes](release-notes/3.6.0.md).
+
 _Plugin version reviewed: 2.1.1. Method: static source review of `eventon-apify.php`, `uninstall.php`, and the `includes/{core,admin,mcp,rest}.php` modules. No live WordPress instance was deployed and no dynamic exploitation testing was performed in this run; findings are based on code-path inference against the current module layout._
 
 ## Executive Summary

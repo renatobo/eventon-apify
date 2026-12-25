@@ -1,5 +1,7 @@
 # WordPress Plugin Security Assessment
 
+> Historical assessment. For the scoped 3.6.0 RSVP review and verification results, see [release notes](release-notes/3.6.0.md).
+
 ## Executive Summary
 
 - Plugin version reviewed: 2.2.1.

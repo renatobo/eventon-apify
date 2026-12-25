@@ -3,9 +3,9 @@
  * Plugin Name:       EventON APIfy
  * Plugin URI:        https://github.com/renatobo/eventon-apify
  * Description:       Protected REST API endpoints for EventON events with pagination, CRUD operations, and administrator-only access.
- * Version:           3.5.4
- * Requires at least: 7.1
- * Requires PHP:      8.0
+ * Version:           3.6.0
+ * Requires at least: 7.2
+ * Requires PHP:      8.4
  * Author:            Renato Bonomini
  * Author URI:        https://github.com/renatobo
  * License:           GPLv2 or later
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('EVENTON_APIFY_VERSION', '3.5.4');
+define('EVENTON_APIFY_VERSION', '3.6.0');
 define('EVENTON_APIFY_NAMESPACE', 'eventonapify/v1');
 define('EVENTON_APIFY_OPTION_ENABLE_API', 'eventon_apify_enable_api');
 define('EVENTON_APIFY_OPTION_API_CAPABILITIES', 'eventon_apify_api_capabilities');

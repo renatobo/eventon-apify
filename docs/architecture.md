@@ -56,6 +56,6 @@ defense layers.
 ## Compatibility verification
 
 The dependency-free unit suite covers normalization and contract logic across
-PHP 8.0, 8.3, and 8.5. CI also installs WordPress 7.1.2 with MySQL, activates the
+PHP 8.4 and 8.5. CI also installs WordPress 7.2 with MySQL, activates the
 plugin, and verifies route registration, administrator authorization, discovery
 protection, and required create schemas against WordPress core itself.

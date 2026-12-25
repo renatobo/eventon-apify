@@ -1,8 +1,8 @@
 # EventON APIfy
 
-[![WordPress](https://img.shields.io/badge/WordPress-7.1%2B-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
-[![PHP](https://img.shields.io/badge/PHP-8.0%2B-777bb4?logo=php&logoColor=white)](https://www.php.net/)
-[![Tested up to](https://img.shields.io/badge/Tested%20up%20to-7.1.2-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
+[![WordPress](https://img.shields.io/badge/WordPress-7.2%2B-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
+[![PHP](https://img.shields.io/badge/PHP-8.4%2B-777bb4?logo=php&logoColor=white)](https://www.php.net/)
+[![Tested up to](https://img.shields.io/badge/Tested%20up%20to-7.2-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
 [![Release](https://img.shields.io/github/v/release/renatobo/eventon-apify?label=release)](https://github.com/renatobo/eventon-apify/releases)
 [![License: GPL v2 or later](https://img.shields.io/badge/License-GPL%20v2%20or%20later-blue.svg)](https://www.gnu.org/licenses/gpl-2.0.html)
 
@@ -64,8 +64,8 @@ See [GitHub Releases](https://github.com/renatobo/eventon-apify/releases) for th
 
 ## Requirements
 
-- WordPress `7.1+`
-- PHP `8.0+`
+- WordPress `7.2+`
+- PHP `8.4+`
 - EventON installed and active
 - HTTPS-enabled site recommended for secure API authentication
 
@@ -89,7 +89,7 @@ Build an installable plugin zip from the repo root:
 ./build.sh
 ```
 
-That creates a file like `eventon-apify-x.y.z.zip` in the project root, ready to upload in **Plugins -> Add New -> Upload Plugin**.
+That creates a file like `dist/eventon-apify-x.y.z.zip`, ready to upload in **Plugins -> Add New -> Upload Plugin**.
 
 ## Development quality gates
 
@@ -116,19 +116,6 @@ Prepare matching version metadata and `release-notes/X.Y.Z.md` in a PR into
 `main`. Apply the **`release`** label before merging. GitHub runs the exact
 merge commit through the existing CI gates and publishes its tested ZIP and
 checksum automatically. See `AGENTS.md` for the complete procedure and retries.
-
-## New Features
-
-- Add RSVP attendee delta sync with canonical `updated_at` timestamps.
-
-## Improvements
-
-- Improve API docs and request examples for event and RSVP routes.
-
-## Bug Fixes
-
-- Reject invalid `updated_after` values with a `400` validation error.
-```
 
 ## Authentication
 
@@ -294,6 +281,12 @@ curl -u your_username:your_application_password \
 | `orderby` | string | No | Sort field: `start_at` (default), `created`, `modified`, or `title` |
 
 When a date filter (`starts_on_or_after`, `starts_before`, or `upcoming`) is active, occurrence matching runs in PHP so repeating events are matched on any occurrence. The candidate set is capped at 2000 events (filterable via `eventon_apify_occurrence_scan_limit`); if the cap is reached the response includes `truncated: true` rather than presenting a partial result as complete.
+
+### RSVP processing
+
+Unfiltered lists use SQL pagination. Summaries and filtered lists scan 100 records per query, accumulating totals and the requested page. Sync retains candidates through the requested page in timestamp and ID order. Deep sync pages require more memory. The PHP helper returning every attendee still builds a full array.
+
+Detected read failures return HTTP 500 without SQL details. During permanent event deletion, the `eventon_apify_rsvp_cleanup_failed` action receives the event ID and failed RSVP ID (zero for a failed or stalled query). Monitor this action for manual cleanup. Remaining records are processed after an individual deletion failure.
 
 ### RSVP summary response
 

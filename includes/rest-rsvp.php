@@ -121,20 +121,34 @@ function eventon_apify_delete_event_rsvps_on_event_delete($post_id) {
         return;
     }
 
-    $rsvp_ids = get_posts(
-        array(
+    // Always read the first remaining page. Offset paging skips rows after deletion.
+    $failed = array();
+    $previous_first = null;
+    do {
+        $ids = get_posts(array(
             'post_type' => 'evo-rsvp',
             'post_status' => 'any',
-            'numberposts' => -1,
+            'numberposts' => 100,
+            'orderby' => 'ID',
+            'order' => 'ASC',
+            'post__not_in' => $failed,
+            'cache_results' => false,
             'fields' => 'ids',
             'meta_key' => 'e_id',
             'meta_value' => (string) $post_id,
-        )
-    );
-
-    foreach ($rsvp_ids as $rsvp_id) {
-        wp_delete_post((int) $rsvp_id, true);
-    }
+        ));
+        if (\EventON_APIfy\RSVP_Attendee_Repository::query_failed() || ($ids && $ids[0] === $previous_first)) {
+            do_action('eventon_apify_rsvp_cleanup_failed', $post_id, 0);
+            return;
+        }
+        $previous_first = $ids[0] ?? null;
+        foreach ($ids as $id) {
+            if (!wp_delete_post((int) $id, true)) {
+                $failed[] = (int) $id;
+                do_action('eventon_apify_rsvp_cleanup_failed', $post_id, (int) $id);
+            }
+        }
+    } while (count($ids) === 100);
 }
 
 /**
@@ -151,15 +165,17 @@ function eventon_apify_get_event_rsvp_summary(WP_REST_Request $request) {
         return $event;
     }
 
-    // Summary rows carry only rsvp/status/headcount/repeat_interval, which is
-    // everything the repeat filter and the summary math read.
-    $attendees = eventon_apify_get_rsvp_repository()->find_summary_rows_by_event($event->ID);
-    if (is_wp_error($attendees)) {
-        return $attendees;
-    }
-
     $repeat_interval = eventon_apify_parse_rsvp_repeat_interval_filter($request->get_param('repeat_interval'));
-    $attendees = eventon_apify_filter_rsvp_attendees($attendees, 'all', '', '', $repeat_interval);
+    $totals = eventon_apify_summarize_rsvp_attendees(array());
+    $error = eventon_apify_get_rsvp_repository()->each_batch($event->ID, true, static function (array $rows) use ($repeat_interval, &$totals) {
+        $filtered = eventon_apify_filter_rsvp_attendees($rows, 'all', '', '', $repeat_interval);
+        foreach (eventon_apify_summarize_rsvp_attendees($filtered) as $key => $value) {
+            $totals[$key] += $value;
+        }
+    });
+    if (is_wp_error($error)) {
+        return $error;
+    }
 
     return rest_ensure_response(
         array_merge(
@@ -167,7 +183,7 @@ function eventon_apify_get_event_rsvp_summary(WP_REST_Request $request) {
                 'event_id' => $event->ID,
                 'event_title' => $event->post_title,
             ),
-            eventon_apify_summarize_rsvp_attendees($attendees)
+            $totals
         )
     );
 }
@@ -367,43 +383,44 @@ function eventon_apify_get_event_rsvps(WP_REST_Request $request) {
         );
     }
 
-    $attendees = eventon_apify_get_event_rsvp_attendees($event->ID);
-    if (is_wp_error($attendees)) {
-        return $attendees;
-    }
-
-    $attendees = eventon_apify_filter_rsvp_attendees($attendees, $rsvp_filter, $status_filter, $search, $repeat_interval);
-
-    if ($updated_after instanceof DateTimeImmutable) {
-        $checkpoint_timestamp = eventon_apify_get_rsvp_datetime_sort_key($updated_after);
-        $attendees = array_values(
-            array_filter(
-                $attendees,
-                static function (array $attendee) use ($checkpoint_timestamp, $updated_after_id) {
-                    return eventon_apify_rsvp_attendee_is_after_checkpoint($attendee, $checkpoint_timestamp, $updated_after_id);
+    $checkpoint = $updated_after instanceof DateTimeImmutable ? eventon_apify_get_rsvp_datetime_sort_key($updated_after) : null;
+    $offset = max(0, ($page - 1) * $per_page);
+    $total = 0;
+    $items = array();
+    $candidates = new SplPriorityQueue();
+    $error = eventon_apify_get_rsvp_repository()->each_batch($event->ID, false, static function (array $batch) use (
+        $rsvp_filter, $status_filter, $search, $repeat_interval, $checkpoint, $updated_after_id, $offset, $per_page, $candidates, &$total, &$items
+    ) {
+        $matches = eventon_apify_filter_rsvp_attendees($batch, $rsvp_filter, $status_filter, $search, $repeat_interval);
+        foreach ($matches as $row) {
+            if ($checkpoint === null) {
+                if ($total >= $offset && count($items) < $per_page) {
+                    $items[] = $row;
                 }
-            )
-        );
-
-        // Schwartzian transform: compute sort key once per attendee instead of O(N log N) times.
-        $keyed = array_map(
-            static fn(array $a) => array('key' => eventon_apify_get_rsvp_datetime_sort_key($a['updated_at'] ?? ''), 'data' => $a),
-            $attendees
-        );
-        usort($keyed, static fn($l, $r) => $l['key'] <=> $r['key'] ?: (int) ($l['data']['id'] ?? 0) <=> (int) ($r['data']['id'] ?? 0));
-        $attendees = array_column($keyed, 'data');
+                $total++;
+            } elseif (eventon_apify_rsvp_attendee_is_after_checkpoint($row, $checkpoint, $updated_after_id)) {
+                // Evict the newest row beyond this page, including ties by ID.
+                $candidates->insert($row, array(eventon_apify_get_rsvp_datetime_sort_key($row['updated_at'] ?? ''), (int) ($row['id'] ?? 0)));
+                if ($candidates->count() > $offset + $per_page) {
+                    $candidates->extract();
+                }
+                $total++;
+            }
+        }
+    });
+    if (is_wp_error($error)) {
+        return $error;
     }
-
-    $pagination = eventon_apify_paginate_list($attendees, $page, $per_page);
-    $paged_attendees = $pagination['items'];
-    $pages = $pagination['pages'];
-    $page = $pagination['page'];
-
+    while ($candidates->count() > $offset) {
+        $items[] = $candidates->extract();
+    }
+    $paged_attendees = $checkpoint === null ? $items : array_reverse($items);
+    $pages = (int) ceil($total / $per_page);
     $response = array(
-        'total' => $pagination['total'],
+        'total' => $total,
         'pages' => $pages,
         'page' => $page,
-        'per_page' => $pagination['per_page'],
+        'per_page' => $per_page,
         'attendees' => $paged_attendees,
     );
 
