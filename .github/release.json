@@ -4,7 +4,7 @@
   "slug": "eventon-apify",
   "zip": "eventon-apify-{version}.zip",
   "build": "bash build.sh",
-  "php": "8.3",
+  "php": "8.4",
   "gates": [
     "php-tests.yml"
   ],

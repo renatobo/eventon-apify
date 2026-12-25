@@ -1,10 +1,10 @@
 === EventON APIfy ===
 Contributors: renatobo
 Tags: eventon, api, rest-api, events
-Requires at least: 7.1
-Tested up to: 7.1.2
-Requires PHP: 8.0
-Stable tag: 3.5.4
+Requires at least: 7.2
+Tested up to: 7.2
+Requires PHP: 8.4
+Stable tag: 3.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -214,6 +214,14 @@ The API responds with a `400` error explaining which date/time combination could
 
 == Changelog ==
 
+= 3.6.0 =
+* Requires WordPress 7.2 and PHP 8.4. Sites on older versions keep the previous release.
+* Process RSVP summaries, filtered lists, sync and deletion in batches of 100. Return a generic HTTP 500 on detected RSVP read errors.
+* Declare WordPress 7.2 compatibility.
+* Refresh development tooling and run the REST integration smoke suite on WordPress 7.2 in CI.
+* Keep reading when an RSVP is created during a list or summary request, instead of returning HTTP 500.
+* Cover RSVP lists, summaries and the delete cascade in the WordPress integration smoke.
+
 = 3.5.4 =
 * The stable-tag workflow now starts the release packaging workflow after creating a tag, so GitHub Releases receive the installable plugin zip automatically.
 
@@ -333,6 +341,9 @@ The API responds with a `400` error explaining which date/time combination could
 * Git Updater compatibility metadata and packaging docs for GitHub release assets.
 
 == Upgrade Notice ==
+
+= 3.6.0 =
+Declares WordPress 7.2 compatibility. Requires WordPress 7.2 and PHP 8.4.
 
 = 3.5.0 =
 Requires WordPress 7.1 or higher. Sites on WordPress 7.0 should stay on 3.4.0 until they upgrade WordPress.

@@ -251,3 +251,60 @@ test('the composition root flushes queued RSVP timestamps on shutdown', function
 
     ok(in_array('eventon_apify_flush_rsvp_touches', $GLOBALS['__eventon_test_actions']['shutdown'] ?? array(), true));
 });
+
+test('RSVP batch boundaries preserve search pages, totals and tied sync timestamps', function () {
+    eventon_test_seed_rsvps(205);
+    $params = array('id' => 77, 'page' => 2, 'per_page' => 60, 'rsvp' => 'all', 'status' => 'all');
+    $search = eventon_apify_get_event_rsvps(new WP_REST_Request($params + array('search' => 'rider')));
+    eq($search['total'], 205);
+    eq(array_column($search['attendees'], 'id'), range(1145, 1086));
+    $sync = eventon_apify_get_event_rsvps(new WP_REST_Request($params + array('updated_after' => '2025-01-01T00:00:00Z')));
+    eq(array_column($sync['attendees'], 'id'), range(1061, 1120));
+    $summary = eventon_apify_get_event_rsvp_summary(new WP_REST_Request(array('id' => 77)));
+    eq($summary['yes_submissions'], 34);
+    foreach ($GLOBALS['__eventon_test_wp_query_args'] as $args) {
+        eq($args['posts_per_page'], 100);
+    }
+});
+
+test('an RSVP created during a batch scan is skipped instead of failing the request', function () {
+    eventon_test_seed_rsvps(150);
+    $seen = array();
+    $error = eventon_apify_get_rsvp_repository()->each_batch(77, true, static function (array $rows) use (&$seen) {
+        if (!$seen) {
+            // A new RSVP takes the top of the ID DESC order, so page 2 starts one row early.
+            $GLOBALS['__eventon_test_wp_query_posts'][] = new WP_Post(array('ID' => 2000, 'post_type' => 'evo-rsvp'));
+            $GLOBALS['__eventon_test_post_meta'][2000] = array('e_id' => array('77'), 'rsvp' => array('y'));
+        }
+        $seen[] = count($rows);
+    });
+    eq($error, null);
+    eq($seen, array(100, 50));
+});
+
+test('RSVP read failures return a generic error without database details', function () {
+    eventon_test_seed_rsvps(2);
+    $GLOBALS['wpdb'] = (object) array('last_error' => 'private failure');
+    try {
+        $error = eventon_apify_get_event_rsvp_summary(new WP_REST_Request(array('id' => 77)));
+        eq($error->get_error_code(), 'eventon_apify_rsvp_query_failed');
+        eq($error->get_error_data(), array('status' => 500));
+    } finally {
+        unset($GLOBALS['wpdb']);
+    }
+});
+
+test('cascade skips failed deletions and continues on the remaining page', function () {
+    eventon_test_seed_rsvps(0);
+    $GLOBALS['__eventon_test_post_type_by_id'][77] = 'ajde_events';
+    $GLOBALS['__eventon_test_get_posts_result'] = range(1, 105);
+    $GLOBALS['__eventon_failed_delete'] = 5;
+    try {
+        eventon_apify_delete_event_rsvps_on_event_delete(77);
+        eq(count($GLOBALS['__eventon_test_deleted_posts']), 105);
+        eq($GLOBALS['__eventon_test_get_posts_args'][1]['post__not_in'], array(5));
+        ok(in_array(array('eventon_apify_rsvp_cleanup_failed', array(77, 5)), $GLOBALS['__eventon_test_fired_actions'], true));
+    } finally {
+        unset($GLOBALS['__eventon_failed_delete']);
+    }
+});

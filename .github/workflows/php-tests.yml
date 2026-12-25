@@ -22,7 +22,7 @@ jobs:
   unit:
     strategy:
       matrix:
-        php-version: ['8.0', '8.3', '8.5']
+        php-version: ['8.4', '8.5']
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
@@ -56,7 +56,7 @@ jobs:
       - name: Set up PHP, Composer, and coverage
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: '8.3'
+          php-version: '8.4'
           coverage: xdebug
           tools: composer:v2
 
@@ -88,6 +88,10 @@ jobs:
 
   wordpress-7-integration:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        wordpress: ['7.2']
     services:
       mysql:
         image: mysql:8.4
@@ -112,17 +116,21 @@ jobs:
       - name: Set up PHP and WP-CLI
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: '8.3'
+          php-version: '8.4'
           tools: wp-cli
 
-      - name: Install WordPress 7.1.2
+      - name: Install WordPress
+        env:
+          WP_CORE_VERSION: ${{ matrix.wordpress }}
         run: |
           mkdir "$RUNNER_TEMP/wordpress"
-          wp core download --version=7.1.2 --path="$RUNNER_TEMP/wordpress"
+          wp core download --version="$WP_CORE_VERSION" --path="$RUNNER_TEMP/wordpress"
           wp config create --path="$RUNNER_TEMP/wordpress" --dbname=wordpress --dbuser=wordpress --dbpass=wordpress --dbhost=127.0.0.1:3306
           wp core install --path="$RUNNER_TEMP/wordpress" --url=http://localhost --title="EventON APIfy CI" --admin_user=admin --admin_password=admin-password --admin_email=admin@example.com
           ln -s "$GITHUB_WORKSPACE" "$RUNNER_TEMP/wordpress/wp-content/plugins/eventon-apify"
           wp plugin activate eventon-apify --path="$RUNNER_TEMP/wordpress"
 
       - name: Run WordPress REST integration smoke
+        env:
+          WP_CORE_VERSION: ${{ matrix.wordpress }}
         run: wp eval-file "$GITHUB_WORKSPACE/tests/integration/wp-rest-smoke.php" --path="$RUNNER_TEMP/wordpress"

@@ -1,5 +1,7 @@
 # Repository Quality Assessment
 
+> Historical assessment. For the scoped 3.6.0 RSVP review and verification results, see [release notes](release-notes/3.6.0.md).
+
 Assessment date: 2026-07-18  
 Version reviewed: 2.2.1 (`f8dcad3`)  
 Scope: repository quality, architecture, performance, security, test/release posture, and documentation.
